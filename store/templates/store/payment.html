@@ -21,6 +21,12 @@
     پرداخت
 </button>
 </form>
+<form method="POST" action="{% url "cancel_order" order_id=order.id%}">
+      {%csrf_token%}
+        <button type="submit" }>
+    لغو سفارش
+        </button>
+</form>
 {% for message in messages%}
 {{message}}
 {%endfor%}

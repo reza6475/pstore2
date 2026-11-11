@@ -26,7 +26,6 @@ SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
     raise ValueError("DJANGO_SECRET_KEY is missing from the environment")
 
-
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DJANGO_DEBUG", "False").lower() == "true"
 
@@ -38,7 +37,6 @@ if ZARINPAL_SANDBOX:
 else:
     ZARINPAL_REQUEST_URL = "https://api.zarinpal.com/pg/v4/payment/request.json"
     ZARINPAL_STARTPAY_URL = "https://www.zarinpal.com/pg/StartPay/"
-
 
 ALLOWED_HOSTS = [
     host.strip()
@@ -58,6 +56,7 @@ INSTALLED_APPS = [
     'store',
     'django.contrib.humanize',
     'jalali_suite',
+    'django_fsm',
 
 ]
 
@@ -141,11 +140,9 @@ STATICFILES_DIRS = [
 
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
+MEDIA_URL = 'media/'
 
-
-MEDIA_URL='media/'
-
-MEDIA_ROOT=BASE_DIR/'media'
+MEDIA_ROOT = BASE_DIR / 'media'
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 

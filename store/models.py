@@ -1,5 +1,6 @@
 from django.db import models
 from django.contrib.auth.models import User
+from django_fsm import FSMField, transition
 
 
 
@@ -19,13 +20,110 @@ class product(models.Model):
         return f"({self.name} )"
 
 
+
+class OrderStatus(models.TextChoices):
+    PENDING = 'pending', 'در انتظار پرداخت'
+    PROCESSING = 'processing', 'در حال پردازش'
+    SHIPPED = 'shipped', 'ارسال شده'
+    DELIVERED = 'delivered', 'تحویل داده شده'
+    CANCELLED = 'cancelled', 'لغو شده'
+
+
 class order(models.Model):
+    class CancellationActor(models.TextChoices):
+        CUSTOMER = "customer", "لغو توسط مشتری"
+        ADMIN = "admin", "لغو توسط مدیر"
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="زمان سفارش")
     total_price = models.PositiveIntegerField(verbose_name="جمع کل")
     user = models.ForeignKey(User, on_delete=models.CASCADE, null=True)
+    # status = models.CharField(
+    #     'وضعیت سفارش',
+    #     max_length=20,
+    #     choices=OrderStatus.choices,
+    #     default=OrderStatus.PENDING
+    # )
+    status = FSMField(
+        'وضعیت سفارش',
+        max_length=20,
+        choices=OrderStatus.choices,
+        default=OrderStatus.PENDING
+    )
+
+    cancelled_by = models.CharField(
+        max_length=10,
+        choices=CancellationActor.choices,
+        null=True,
+        blank=True,
+        verbose_name="لغو توسط "
+    )
+
 
     def __str__(self):
         return f"سفارش شماره {self.id}"
+
+    @transition(
+        field=status,
+        source="pending",
+        target="processing",
+        custom={"admin": True,
+                "label": "در حال پردازش"
+                },
+
+       conditions = [lambda self: self.payments.filter(status='paid').exists()]
+    )
+    def start_processing(self):
+       pass
+
+    @transition(
+        field=status,
+        source="processing",
+        target="shipped",
+        custom={"admin": True,
+                "label": "ارسال سفارش"
+                }
+        )
+    def processing_to_shipped(self):
+        pass
+
+    @transition(
+        field=status,
+        source="shipped",
+        target="delivered",
+        custom={"admin": True,
+                "label": "تحویل سفارش"
+                }
+    )
+    def shipped_to_delivered(self):
+        pass
+
+    @transition(
+       field=status,
+       source="pending",
+       target="cancelled",
+        custom={"admin": False,
+                "label": "لغو سفارش توسط کاربر"
+                },
+       conditions=[
+          lambda self: self.payments.filter(status="pending").exists(),
+          lambda self: not self.payments.filter(status="paid").exists(),
+          ]
+    )
+    def cancel_order(self):
+        self.cancelled_by = "customer"
+
+    @transition(
+        field=status,
+        source="processing",
+        target="cancelled",
+        custom={
+                "admin": True,
+                "label": "لغو سفارش توسط مدیر"
+                },
+
+        conditions=[lambda self: self.payments.filter(status='paid').exists()]
+    )
+    def processing_to_cancelled(self):
+        self.cancelled_by = "admin"
 
 
 class orderitem(models.Model):

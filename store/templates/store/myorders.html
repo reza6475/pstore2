@@ -18,6 +18,9 @@
         <th>تاریخ</th>
         <th>مبلغ کل</th>
         <th>وضعیت پرداخت سفارش</th>
+        <th>وضعیت سفارش</th>
+        <th>توضیحات</th>
+
     </tr>
 
     {% for order in orders %}
@@ -26,10 +29,34 @@
         <td>{{ order.created_at|jalali:"%Y/%m/%d" }}</td>
         <td>{{ order.total_price|intcomma}}تومان</td>
         <td>{{ order.payment_status}}</td>
-        {% if order.payment_status == 'پرداخت‌ نشده'%}
-        <td style="border:none;" border:none ><a href="{%url 'start_payment' order_id=order.id%}"> پرداخت</a></td>
+        <td>{{ order.get_status_display}}</td>
+        <!--        <td>{{ order.get_cancelled_by_display}}</td>-->
+        <td>
+            {% if order.cancelled_by %}
+            {{ order.get_cancelled_by_display }}
+            {% else %}
+            لغو نشده
+            {% endif %}
+        </td>
+
+        {% if order.payment_status == "پرداخت‌ نشده" or order.payment_status == "پرداخت ناموفق" %}
+        {% if order.cancelled_by != "customer" %}
+        <!--        style="border:none;"-->
+        <td><a href="{%url 'start_payment' order_id=order.id%}"> پرداخت</a></td>
+        {% else %}
+        <td></td>
+        {%endif%}
+        {% elif order.payment_status == 'در انتظار بررسی پرداخت' %}
+        <td>
+            <a href="{%url 'start_payment' order_id=order.id%}">
+                بررسی مجدد وضعیت پرداخت
+            </a>
+        </td>
+        {% else %}
+        <td></td>
         {%endif%}
     </tr>
+
     {% endfor %}
 
 </table>

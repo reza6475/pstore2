@@ -6,6 +6,7 @@
 <details open>
     <summary>{{ spec.title }}</summary>
 
+
     <form method="get">
         {% for key, value in request.GET.items %}
         {% if key != "start_date" and key != "end_date" %}
@@ -44,6 +45,7 @@
         </p>
 
         <button type="submit">اعمال فیلتر</button>
+        {{ spec.date_form.non_field_errors }}
     </form>
 </details>
 

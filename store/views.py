@@ -10,6 +10,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.urls import reverse
 import requests
+from django.views.decorators.http import require_POST
 from django.db.models import Prefetch
 
 
@@ -233,9 +234,29 @@ def my_orders(request):
             request,
             "شما هنوز سفارشی ثبت نکرده‌اید"
         )
-
     for selected_order in orders:
         payments = list(selected_order.payments.all())
+
+        if any(p.status == "paid" for p in payments):
+            selected_order.payment_status = "پرداخت‌ شده"
+
+        elif any(
+                p.status == "pending" and p.authority
+                for p in payments
+        ):
+            selected_order.payment_status = "در انتظار بررسی پرداخت"
+
+        elif any(
+                p.status == "failed" and p.authority
+                for p in payments
+        ):
+            selected_order.payment_status = "پرداخت ناموفق"
+
+
+        else:
+            selected_order.payment_status = "پرداخت‌ نشده"
+    # for selected_order in orders:
+    #     payments = list(selected_order.payments.all())
 
         # if any(p.status == "paid" for p in payments):
         #     selected_order.payment_status = "پرداخت شده"
@@ -251,10 +272,10 @@ def my_orders(request):
         #
         # else:
         #     selected_order.payment_status = "پرداخت  نشده"
-        if any(p.status == "paid" for p in payments):
-            selected_order.payment_status = "پرداخت‌شده"
-        else:
-            selected_order.payment_status = "پرداخت‌ نشده"
+        # if any(p.status == "paid" for p in payments):
+        #     selected_order.payment_status = "پرداخت‌شده"
+        # else:
+        #     selected_order.payment_status = "پرداخت‌ نشده"
 
     return render(
         request,
@@ -318,12 +339,14 @@ def start_payment(request, order_id):
         inquiry_info = inquiry_result.get("data", {})
         inquiry_status = inquiry_info.get("status")
         inquiry_code = inquiry_info.get("code")
+        # print("INQUIRY CODE:", inquiry_code)
+        # print("INQUIRY STATUS:", inquiry_status)
         if inquiry_code != 100 or not inquiry_status:
             messages.warning(
                 request,
         "وضعیت پرداخت قبلی مشخص نشد."
     )
-           return redirect("my_orders")
+            return redirect("my_orders")
         if inquiry_status == "PAID":
            return payment_verify(request, select_payment)
         elif inquiry_status == "IN_BANK":
@@ -331,6 +354,7 @@ def start_payment(request, order_id):
                 request,
                 "تراکنش شما هنوز در حال انجام است."
             )
+
             return redirect("my_orders")
         elif inquiry_status == "VERIFIED":
             select_payment.status = "paid"
@@ -349,6 +373,10 @@ def start_payment(request, order_id):
                 amount=select_payment.amount,
                 status="pending",
             )
+            messages.warning(
+                request,
+                "پرداخت قبلی ناموفق بود؛ امکان پرداخت مجدد فراهم شد."
+            )
 
             return redirect("start_payment", order_id=select_order.id)
         elif inquiry_status == "REVERSED":
@@ -359,6 +387,10 @@ def start_payment(request, order_id):
                 order=select_order,
                 amount=select_payment.amount,
                 status="pending",
+            )
+            messages.warning(
+                request,
+                "تراکنش قبلی برگشت خورده است؛ امکان پرداخت مجدد فراهم شد."
             )
             return redirect("start_payment", order_id=select_order.id)
         else:
@@ -449,7 +481,6 @@ def payment_callback(request):
         payment.objects.create(
             order=select_payment.order,
             amount=select_payment.amount,
-
             status="pending",
         )
 
@@ -493,24 +524,154 @@ def payment_verify(request, select_payment):
     verify_code = verify_data_result.get("code")
 
     if verify_code in (100, 101):
-        select_payment.status = "paid"
-        update_fields = ["status"]
-        ref_id = verify_data_result.get("ref_id")
+        with transaction.atomic():
+           select_payment.status = "paid"
+           # با توجه به رابطه یک به چند بین سفارش و پرداخت
+           select_order = select_payment.order
+           # select_order.status="processing"
 
-        if ref_id is not None:
-          select_payment.ref_id = ref_id
-          update_fields.append("ref_id")
-        select_payment.save(update_fields=update_fields)
-        messages.success(request, "پرداخت با موفقیت تأیید شد.")
-        return redirect(
-            "order_details",
-            order_id=select_payment.order_id
-        )
+           update_fields = ["status"]
+           ref_id = verify_data_result.get("ref_id")
+
+           if ref_id is not None:
+              select_payment.ref_id = ref_id
+              update_fields.append("ref_id")
+           select_payment.save(update_fields=update_fields)
+           # برای اجرای شرایط و محدودیت های FSM
+           select_order.start_processing()
+           select_order.save(update_fields=["status"])
+           messages.success(request, "پرداخت با موفقیت تأیید شد.")
+           return redirect(
+              "order_details",
+                  order_id=select_payment.order_id
+              )
 
     else:
         select_payment.status = "failed"
         select_payment.save(update_fields=["status"])
 
         messages.error(request, "تأیید پرداخت ناموفق بود.")
+        # payment.objects.create(
+        #     order_id=select_payment.order_id,
+        #     amount=select_payment.amount,
+        #     status="pending",
+        # )
+        return redirect("my_orders")
+        # return redirect("start_payment", order_id=select_payment.order_id)
 
-        return redirect("start_payment", order_id=select_payment.order_id)
+
+def payment_failed_new_create(select_payment):
+    payment.objects.create(
+        order_id=select_payment.order_id,
+        amount=select_payment.amount,
+        status="pending"
+    )
+
+
+
+
+
+def payment_cancel_inquiry(select_payment):
+    inquiry_url = settings.ZARINPAL_REQUEST_URL.replace(
+        "request.json",
+        "inquiry.json"
+    )
+    inquiry_data = {
+        "merchant_id": settings.ZARINPAL_MERCHANT_ID,
+        "authority": select_payment.authority,
+    }
+    try:
+        inquiry_response = requests.post(
+            inquiry_url,
+            json=inquiry_data,
+            timeout=15,
+        )
+        inquiry_response.raise_for_status()
+        inquiry_result = inquiry_response.json()
+
+
+    except (requests.RequestException, ValueError):
+        return None
+
+    inquiry_info = inquiry_result.get("data", {})
+    inquiry_status = inquiry_info.get("status")
+    inquiry_code = inquiry_info.get("code")
+    # print("INQUIRY CODE:", inquiry_code)
+    # print("INQUIRY STATUS:", inquiry_status)
+    if inquiry_code != 100 or not inquiry_status:
+        return None
+
+    if inquiry_status in ("PAID", "IN_BANK", "VERIFIED", "FAILED", "REVERSED"):
+        return inquiry_status
+
+    return None
+
+    # if inquiry_status == "PAID":
+    #     return inquiry_status
+    #
+    #
+    # elif inquiry_status == "IN_BANK":
+    #     return inquiry_status
+    #
+    # elif inquiry_status == "VERIFIED":
+    #     return inquiry_status
+    #
+    # elif inquiry_status == "FAILED":
+    #     return inquiry_status
+    #
+    #
+    # elif inquiry_status == "REVERSED":
+    #     return inquiry_status
+    # else:
+    #     return None
+
+
+
+
+@login_required
+@require_POST
+def cancel_order(request,order_id):
+    select_order = get_object_or_404(
+        order,
+        id=order_id,
+        user=request.user,
+        status="pending"
+    )
+
+    payments = select_order.payments.all()
+    if any(p.status=="paid" for p in payments):
+        messages.warning(request,"این سفارش قبلا پرداخت شده برای لغو با مدیر تماس بگیرید")
+        return redirect("my_orders")
+    elif any(p.status=="pending" and p.authority is None for p in payments):
+        select_order.cancel_order()
+        select_order.save()
+        messages.success(request,"سفارش با موفقیت لغو گردید")
+        return redirect("my_orders")
+
+    elif any(p.status=="pending" and p.authority  for p in payments):
+        select_payment=payments.get(status="pending")
+        inquiry_status=payment_cancel_inquiry(select_payment)
+        if inquiry_status=="PAID" or inquiry_status=="VERIFIED":
+            messages.warning(request,"این سفارش قبلا پرداخت شده و امکان لغو ندارد لطفا با مدیر سایت تماس بگیرید")
+            return redirect("my_orders")
+
+        elif inquiry_status=="IN_BANK":
+            messages.warning(request,",وضعیت پرداخت سفارش در حال بررسی می باشد و امکان لغو وجود ندارد")
+            return redirect("my_orders")
+
+        # elif inquiry_status=="FAILED" or inquiry_status=="REVERSED":
+        elif inquiry_status in ("FAILED", "REVERSED"):
+            select_order.cancel_order()
+            select_order.save()
+            messages.warning(request, "سفارش با موفقیت لغو گردید")
+            return redirect("my_orders")
+
+
+        elif inquiry_status is None:
+            messages.warning(request, "با توجه به نامشخص بودن وصعیت پرداخت امکان لغو مقدور نمی باشد")
+            return redirect("my_orders")
+
+
+
+
+
