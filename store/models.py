@@ -110,6 +110,7 @@ class order(models.Model):
     )
     def cancel_order(self):
         self.cancelled_by = "customer"
+        self.restore_stock()
 
     @transition(
         field=status,
@@ -124,7 +125,14 @@ class order(models.Model):
     )
     def processing_to_cancelled(self):
         self.cancelled_by = "admin"
+        self.restore_stock()
 
+    def restore_stock(self):
+        order_items = orderitem.objects.filter(order=self).select_related("product")
+
+        for item in order_items:
+            item.product.stock += item.quantity
+            item.product.save(update_fields=["stock"])
 
 class orderitem(models.Model):
     order = models.ForeignKey(

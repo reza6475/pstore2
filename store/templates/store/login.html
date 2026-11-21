@@ -2,11 +2,15 @@
 {% load static %}
 
 
-   {%block header_refrences%} <link rel="stylesheet" href="{% static 'store/css/register.css'%}"> {%endblock%}
-    {%block title%} صفحه ورود   {%endblock%}
+{%block header_refrences%}
+<link rel="stylesheet" href="{% static 'store/css/register.css'%}"> {%endblock%}
+{%block title%} صفحه ورود   {%endblock%}
 {%block content%}
 <form method="post">
     {% csrf_token %}
+    {% if request.GET.next %}
+    <input type="hidden" name="next" value="{{ request.GET.next }}">
+    {% endif %}
 
     <label for="username">نام کاربری</label>
     <input type="text" id="username" name="username">
@@ -24,7 +28,8 @@
 {% endif %}
 <div class="noaccount">
     <p>حساب کاربری ندارید؟</p>
-    <a href="/register/">ثبت نام</a>
+<!--    <a href="/register/">ثبت نام</a>-->
+    <a href="/register/?next={{ request.GET.next|urlencode }}">ثبت نام</a>
 </div>
 {%endblock%}
 

@@ -1,8 +1,9 @@
 {%extends "base.html" %}
 {% load static %}
 
-   {%block header_refrences%} <link rel="stylesheet" href="{% static 'store/css/register.css'%} "> {%endblock%}
-   {%block title%} صفحه ثبت نام {%endblock%}
+{%block header_refrences%}
+<link rel="stylesheet" href="{% static 'store/css/register.css'%} "> {%endblock%}
+{%block title%} صفحه ثبت نام {%endblock%}
 {%block content%}
 <h1>صفحه ثبت نام</h1>
 
@@ -10,7 +11,9 @@
 <!--{% csrf_token %}-->
 <form method="post">
     {% csrf_token %}
-
+    {% if request.GET.next %}
+    <input type="hidden" name="next" value="{{ request.GET.next }}">
+    {% endif %}
     <label for="username">نام کاربری</label>
     <input type="text" id="username" name="username">
 

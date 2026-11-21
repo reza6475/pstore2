@@ -171,7 +171,17 @@ registerbutton.addEventListener("click", async function () {
             body: JSON.stringify(cartdata)
         });
         const result = await response.json();
-        if (response.status === 201) {
+        // وقتی که کاربر وارد حساب کاربری خودش نشده است
+        // if (response.status === 401 && result.code === "AUTH_REQUIRED") {
+        //     window.location.href = "/login/";
+        //     return;
+        // }
+        if (response.status === 401 && result.code === "AUTH_REQUIRED") {
+            const nextUrl = window.location.pathname + window.location.search;
+            window.location.href = `/login/?next=${encodeURIComponent(nextUrl)}`;
+            return;
+        }
+        else if (response.status === 201) {
             console.log(result.message);
             cart.length = 0;
             localStorage.removeItem("cart");
@@ -187,7 +197,7 @@ registerbutton.addEventListener("click", async function () {
     } catch (error) {
         // console.log("عدم ارتباط با سرور");
         console.error(error);
-        alert("عدم ارتباط با سرور");
+        alert("برای ادامه سفارش وارد شوید ");
 
     }
 });

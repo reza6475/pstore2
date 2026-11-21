@@ -8,8 +8,7 @@ from django_fsm.admin import FSMAdminMixin
 admin.site.register(product)
 
 
-# admin.site.register(order)
-# class OrderDateRangeFilter(admin.SimpleListFilter):
+
 class OrderDateRangeFilter(admin.ListFilter):
     title = "بازه تاریخ سفارش"
     template = "store/filter_date_range.html"
@@ -70,18 +69,16 @@ class OrderAdmin(FSMAdminMixin, JalaliDateAdminMixin, admin.ModelAdmin):
     readonly_fields = ("total_price", "created_at", "status")
     ordering = ("-created_at",)
     search_fields = ("user__username",)
-    # list_filter = ("created_at",)
     list_filter = (OrderDateRangeFilter,)
-    # fsm_default_disallow_transition = False
+
 
     def get_fsm_block_label(self, fsm_field_name):
         return "عملیات تغییر وضعیت سفارش"
 
 
-# admin.site.register(payment)
+
 @admin.register(payment)
 class PaymentitemAdmin(JalaliDateAdminMixin,admin.ModelAdmin):
     jalali_widgets_for_gregorian_fields = True
     list_display = ("order", "amount", "status", "created_at","authority","ref_id")
 
-# Register your models here.

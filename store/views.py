@@ -12,7 +12,7 @@ from django.urls import reverse
 import requests
 from django.views.decorators.http import require_POST
 from django.db.models import Prefetch
-
+from django.utils.http import url_has_allowed_host_and_scheme
 
 # Create your views here.
 def home(request):
@@ -30,10 +30,7 @@ def productdetails(request, slug_field):
 
 def products_api(request):
     products = product.objects.all()
-    # print("MEDIA_URL:", settings.MEDIA_URL)
-    # for product_item in products:
-    #     print("IMAGE NAME:", product_item.image.name)
-    #     print("IMAGE URL:", product_item.image.url)
+
     data = []
     for product_item in products:
         data.append({
@@ -54,7 +51,7 @@ def cart(request):
     return render(request, "store/pstorecart2.html")
 
 
-@login_required
+# @login_required
 def cart_api(request):
     # if request.method == "POST":
     if request.method != "POST":
@@ -97,9 +94,9 @@ def cart_api(request):
             # for item in data:
             total_price = 0
             for item in ordered_data:
-                # product_obj = get_object_or_404(product, id=item["product_id"])
+
                 # برای مدیریت دو درخواست همزمان باید هنگام تراکنش اول رکورد محصول را قفل کنیم
-                # product_obj = get_object_or_404(product.objects.select_for_update(), id=item["product_id"])
+
                 try:
                     product_obj = product.objects.select_for_update().get(
                         id=item["product_id"]
@@ -115,6 +112,12 @@ def cart_api(request):
                         "message": "عدم موجودی"
                     }, status=409)
                 total_price += product_obj.price * item["quantity"]
+                # بررسی اینکه آیا کاربر وارد حساب کاربری خو شده است یا خیر
+            if not request.user.is_authenticated:
+                return JsonResponse({
+                    "code": "AUTH_REQUIRED",
+                    "message": "برای ادامه سفارش لطفاً وارد حساب کاربری خود شوید."
+                }, status=401)
             new_order = order.objects.create(total_price=total_price, user=request.user)
             new_payment = payment.objects.create(order=new_order, amount=new_order.total_price, status="pending")
             for item in data:
@@ -125,11 +128,7 @@ def cart_api(request):
                 product_obj.stock -= item["quantity"]
                 product_obj.save()
 
-    # except Exception:
-    #     return JsonResponse({
-    #         "message":"خطا در ثبت سفارش"},
-    #         status=500
-    #     )
+
     except Exception as error:
         print(type(error).__name__)
         print(error)
@@ -159,12 +158,21 @@ def register_form(request):
             messages.warning(request, " عدم تطابق رمز عبور")
             return render(request, "store/register.html")
         else:
-            User.objects.create_user(
+            new_user=User.objects.create_user(
                 username=username,
                 password=password,
                 email=email
             )
+            login(request,new_user)
             messages.success(request, "ثبت نام با موفقیت انجام شد")
+            next_url=request.POST.get("next")
+            if next_url and url_has_allowed_host_and_scheme(
+                    next_url,
+                    allowed_hosts={request.get_host()},
+                    require_https=request.is_secure()
+            ):
+                return redirect(next_url)
+
             return redirect("/")
     return render(request, "store/register.html")
 
@@ -180,10 +188,20 @@ def login_form(request):
         else:
             login(request, user)
             messages.success(request, "ورود موفق")
+            next_url = request.POST.get("next")
+# ریدایرکت به صفحه سبد خرید که کاربر جهت ورود یا ثیت نام از آنجا به صفحه لاگین هدایت شده است و ادامه خرید
+            if next_url and url_has_allowed_host_and_scheme(
+                    next_url,
+                    allowed_hosts={request.get_host()},
+                    require_https=request.is_secure()
+            ):
+                return redirect(next_url)
+
             return redirect("/")
+
     return render(request, "store/login.html")
 
-
+@login_required
 def logout_form(request):
     logout(request)
     return redirect("/")
@@ -213,17 +231,7 @@ def account(request):
 
 
 @login_required
-# def my_orders(request):
-#     orders = order.objects.filter(user=request.user)
-#     payments=payment.objects.get(order=orders)
-#     if not orders:
-#         messages.warning(request, "شما هنوز سفارشی ثبت نکرده اید")
-#     context = {
-#         "orders": orders,
-#         "payment":payments.status,
-#     }
-#
-#     return render(request, "store/myorders.html", context)
+
 def my_orders(request):
     orders = order.objects.filter(
         user=request.user
@@ -255,27 +263,7 @@ def my_orders(request):
 
         else:
             selected_order.payment_status = "پرداخت‌ نشده"
-    # for selected_order in orders:
-    #     payments = list(selected_order.payments.all())
 
-        # if any(p.status == "paid" for p in payments):
-        #     selected_order.payment_status = "پرداخت شده"
-        #
-        # elif any(p.status == "pending" for p in payments):
-        #     selected_order.payment_status = "در انتظار پرداخت"
-        #
-        # elif any(p.status == "failed" for p in payments):
-        #     selected_order.payment_status = "پرداخت نشده"
-        #
-        # elif payments:
-        #     selected_order.payment_status = "پرداخت نشده"
-        #
-        # else:
-        #     selected_order.payment_status = "پرداخت  نشده"
-        # if any(p.status == "paid" for p in payments):
-        #     selected_order.payment_status = "پرداخت‌شده"
-        # else:
-        #     selected_order.payment_status = "پرداخت‌ نشده"
 
     return render(
         request,
@@ -339,8 +327,7 @@ def start_payment(request, order_id):
         inquiry_info = inquiry_result.get("data", {})
         inquiry_status = inquiry_info.get("status")
         inquiry_code = inquiry_info.get("code")
-        # print("INQUIRY CODE:", inquiry_code)
-        # print("INQUIRY STATUS:", inquiry_status)
+
         if inquiry_code != 100 or not inquiry_status:
             messages.warning(
                 request,
@@ -400,14 +387,8 @@ def start_payment(request, order_id):
             )
             return redirect("my_orders")
 
+    payment_status="در انتظار پرداخت"
 
-# select_payment=select_order.payments.filter(status="pending")
-# if select_payment.status == "pending":
-    payment_status = "در انتظار پرداخت"
-# elif select_payment.status == "paid":
-#     payment_status = "پرداخت شده"
-# elif select_payment.status == "failed":
-#     payment_status = "پرداخت ناموفق"
     context = {
         "order": select_order,
         "payment": select_payment,
@@ -415,9 +396,7 @@ def start_payment(request, order_id):
     }
     url_redirect = reverse("start_payment", kwargs={"order_id": order_id})
     if request.method == "POST":
-    # if select_payment.status == "paid":
-    #     messages.warning(request, "این سفارش قبلا پرداخت شده است")
-    #     return redirect(url_redirect)
+
         callback_url = request.build_absolute_uri(
         reverse("payment_callback")
     )
@@ -454,12 +433,7 @@ def start_payment(request, order_id):
         return redirect(
         f"{settings.ZARINPAL_STARTPAY_URL}{authority}"
     )
-    # else:
 
-    #     select_payment.status = "paid"
-    #     select_payment.save()
-    #     messages.success(request, "سفارش شما با موفقیت پرداخت گردید")
-    #     return redirect(url_redirect)
     return render(request, "store/payment.html", context)
 
 
@@ -551,13 +525,9 @@ def payment_verify(request, select_payment):
         select_payment.save(update_fields=["status"])
 
         messages.error(request, "تأیید پرداخت ناموفق بود.")
-        # payment.objects.create(
-        #     order_id=select_payment.order_id,
-        #     amount=select_payment.amount,
-        #     status="pending",
-        # )
+
         return redirect("my_orders")
-        # return redirect("start_payment", order_id=select_payment.order_id)
+
 
 
 def payment_failed_new_create(select_payment):
@@ -596,8 +566,7 @@ def payment_cancel_inquiry(select_payment):
     inquiry_info = inquiry_result.get("data", {})
     inquiry_status = inquiry_info.get("status")
     inquiry_code = inquiry_info.get("code")
-    # print("INQUIRY CODE:", inquiry_code)
-    # print("INQUIRY STATUS:", inquiry_status)
+
     if inquiry_code != 100 or not inquiry_status:
         return None
 
@@ -606,24 +575,8 @@ def payment_cancel_inquiry(select_payment):
 
     return None
 
-    # if inquiry_status == "PAID":
-    #     return inquiry_status
-    #
-    #
-    # elif inquiry_status == "IN_BANK":
-    #     return inquiry_status
-    #
-    # elif inquiry_status == "VERIFIED":
-    #     return inquiry_status
-    #
-    # elif inquiry_status == "FAILED":
-    #     return inquiry_status
-    #
-    #
-    # elif inquiry_status == "REVERSED":
-    #     return inquiry_status
-    # else:
-    #     return None
+
+
 
 
 
@@ -638,15 +591,23 @@ def cancel_order(request,order_id):
         status="pending"
     )
 
+
+    # order_item= orderitem.objects.filter(order=select_order)
+
     payments = select_order.payments.all()
     if any(p.status=="paid" for p in payments):
         messages.warning(request,"این سفارش قبلا پرداخت شده برای لغو با مدیر تماس بگیرید")
         return redirect("my_orders")
     elif any(p.status=="pending" and p.authority is None for p in payments):
-        select_order.cancel_order()
-        select_order.save()
-        messages.success(request,"سفارش با موفقیت لغو گردید")
-        return redirect("my_orders")
+        # چون ممکن است موجودی سفارش در تابع restore_stock داخل مدل order تغییر کند و داخل تابع cancel_order ذخیره نشود
+        with transaction.atomic():
+            select_order.cancel_order()
+            select_order.save()
+            # for item in order_item:
+            #     item.product.stock += item.quantity
+            #     item.product.save(update_fields=["stock"])
+            messages.warning(request, "سفارش با موفقیت لغو گردید")
+            return redirect("my_orders")
 
     elif any(p.status=="pending" and p.authority  for p in payments):
         select_payment=payments.get(status="pending")
@@ -661,17 +622,21 @@ def cancel_order(request,order_id):
 
         # elif inquiry_status=="FAILED" or inquiry_status=="REVERSED":
         elif inquiry_status in ("FAILED", "REVERSED"):
-            select_order.cancel_order()
-            select_order.save()
-            messages.warning(request, "سفارش با موفقیت لغو گردید")
-            return redirect("my_orders")
+            with transaction.atomic():
+                select_order.cancel_order()
+                select_order.save()
+                # for item in order_item:
+                #     item.product.stock += item.quantity
+                #     item.product.save(update_fields=["stock"])
+                messages.warning(request, "سفارش با موفقیت لغو گردید")
+                return redirect("my_orders")
+
+
 
 
         elif inquiry_status is None:
             messages.warning(request, "با توجه به نامشخص بودن وصعیت پرداخت امکان لغو مقدور نمی باشد")
             return redirect("my_orders")
-
-
 
 
 
