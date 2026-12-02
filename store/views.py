@@ -165,7 +165,7 @@ def register_form(request):
             )
             login(request,new_user)
             messages.success(request, "ثبت نام با موفقیت انجام شد")
-            next_url=request.POST.get("next")
+            next_url=request.GET.get("next")
             if next_url and url_has_allowed_host_and_scheme(
                     next_url,
                     allowed_hosts={request.get_host()},
@@ -188,8 +188,9 @@ def login_form(request):
         else:
             login(request, user)
             messages.success(request, "ورود موفق")
-            next_url = request.POST.get("next")
-# ریدایرکت به صفحه سبد خرید که کاربر جهت ورود یا ثیت نام از آنجا به صفحه لاگین هدایت شده است و ادامه خرید
+            next_url = request.GET.get("next")
+# ریدایرکت به صفحه سبد خرید که کاربر جهت ورود یا ثیت نام از آنجا به صفحه لاگین هدایت شده اس
+            # ت و ادامه خرید
             if next_url and url_has_allowed_host_and_scheme(
                     next_url,
                     allowed_hosts={request.get_host()},
@@ -336,6 +337,7 @@ def start_payment(request, order_id):
             return redirect("my_orders")
         if inquiry_status == "PAID":
            return payment_verify(request, select_payment)
+
         elif inquiry_status == "IN_BANK":
             messages.info(
                 request,
@@ -343,6 +345,7 @@ def start_payment(request, order_id):
             )
 
             return redirect("my_orders")
+
         elif inquiry_status == "VERIFIED":
             select_payment.status = "paid"
             select_payment.save(update_fields=["status"])
@@ -351,6 +354,7 @@ def start_payment(request, order_id):
                 "پرداخت سفارش با موفقیت قبلا تأیید شده است."
             )
             return redirect("my_orders")
+
         elif inquiry_status == "FAILED":
             select_payment.status = "failed"
             select_payment.save(update_fields=["status"])
@@ -366,6 +370,7 @@ def start_payment(request, order_id):
             )
 
             return redirect("start_payment", order_id=select_order.id)
+
         elif inquiry_status == "REVERSED":
             select_payment.status = "reversed"
             select_payment.save(update_fields=["status"])
@@ -380,6 +385,7 @@ def start_payment(request, order_id):
                 "تراکنش قبلی برگشت خورده است؛ امکان پرداخت مجدد فراهم شد."
             )
             return redirect("start_payment", order_id=select_order.id)
+
         else:
             messages.warning(
                 request,
@@ -432,7 +438,7 @@ def start_payment(request, order_id):
 
         return redirect(
         f"{settings.ZARINPAL_STARTPAY_URL}{authority}"
-    )
+        )
 
     return render(request, "store/payment.html", context)
 
@@ -540,7 +546,7 @@ def payment_failed_new_create(select_payment):
 
 
 
-
+# این تابع فقط وضعیت پرداخت هایی را که به متد کال بک نمی روند را بررسی میکند به منظور بررسی امکان لغو سفارش
 def payment_cancel_inquiry(select_payment):
     inquiry_url = settings.ZARINPAL_REQUEST_URL.replace(
         "request.json",
@@ -591,9 +597,7 @@ def cancel_order(request,order_id):
         status="pending"
     )
 
-
-    # order_item= orderitem.objects.filter(order=select_order)
-
+    # order_item= orderitem.objects.filter(order=select_orde
     payments = select_order.payments.all()
     if any(p.status=="paid" for p in payments):
         messages.warning(request,"این سفارش قبلا پرداخت شده برای لغو با مدیر تماس بگیرید")
@@ -630,9 +634,6 @@ def cancel_order(request,order_id):
                 #     item.product.save(update_fields=["stock"])
                 messages.warning(request, "سفارش با موفقیت لغو گردید")
                 return redirect("my_orders")
-
-
-
 
         elif inquiry_status is None:
             messages.warning(request, "با توجه به نامشخص بودن وصعیت پرداخت امکان لغو مقدور نمی باشد")

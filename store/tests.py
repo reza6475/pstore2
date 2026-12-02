@@ -1,7 +1,10 @@
 from django.test import TestCase
 import json
 from .models import product, order, orderitem, User, payment
-
+from django.urls import reverse
+from unittest.mock import patch
+from requests.exceptions import Timeout
+from django.conf import settings
 
 class CartApiTests(TestCase):
     def setUp(self):
@@ -222,6 +225,465 @@ class CartApiTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
 
+# تست سفارش کاربر بدون ورود به سیستم
+    def test_guest_checkout_requires_authentication(self):
+        self.client.logout()
+        product_obj = product.objects.create(
+            name="Test Product",
+            slug="test-product",
+            price=10000,
+            stock=5,
+            description="Test description"
+        )
+
+        cart_data = [
+            {
+                "product_id": product_obj.id,
+                "quantity":2,
+            }
+        ]
+        response = self.client.post(
+            "/api/cart/",
+            data=json.dumps(cart_data),
+            content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 401)
+        # بررسی کد پاسخ JSON
+        self.assertEqual(response.json()["code"], "AUTH_REQUIRED")
+
+        # بررسی عدم ایجاد سفارش
+        self.assertEqual(order.objects.count(), 0)
+
+        # بررسی عدم ایجاد پرداخت
+        self.assertEqual(payment.objects.count(), 0)
+
+        # بررسی عدم ایجاد آیتم سفارش
+        self.assertEqual(orderitem.objects.count(), 0)
+
+        # بررسی عدم کاهش موجودی
+        product_obj.refresh_from_db()
+        self.assertEqual(product_obj.stock, 5)
+
+
+    def test_cancel_order_by_customer(self):
+        product_obj = product.objects.create(
+            name="Test Product",
+            slug="test-product",
+            price=10000,
+            stock=3,
+            description="Test description"
+        )
+
+        new_order= order.objects.create(
+           total_price=20000,
+           user=self.user,
+           status="pending"
+       )
+
+        new_orderitem=orderitem.objects.create(
+            quantity=2,
+            unit_price=10000,
+            order=new_order,
+            product=product_obj
+        )
+
+        new_payment=payment.objects.create(
+            amount=new_order.total_price,
+            authority=None,
+            order=new_order,
+            status="pending"
+        )
+
+        response = self.client.post(
+            reverse("cancel_order", kwargs={"order_id": new_order.id})
+        )
+
+
+        product_obj.refresh_from_db()
+        self.assertEqual(product_obj.stock, 5)
+
+        new_order.refresh_from_db()
+        self.assertEqual(new_order.status, "cancelled")
+        self.assertEqual(new_order.cancelled_by, "customer")
+        self.assertEqual(response.status_code, 302)
+        
+
+    def test_cancel_order_by_admin(self):
+        product_obj = product.objects.create(
+            name="Test Product",
+            slug="test-product",
+            price=10000,
+            stock=3,
+            description="Test description"
+        )
+
+        new_order = order.objects.create(
+            total_price=20000,
+            user=self.user,
+            status="processing"
+        )
+
+        new_orderitem = orderitem.objects.create(
+            quantity=2,
+            unit_price=10000,
+            order=new_order,
+            product=product_obj
+        )
+
+        new_payment = payment.objects.create(
+            amount=new_order.total_price,
+            authority=None,
+            order=new_order,
+            status="paid"
+        )
+
+        new_order.processing_to_cancelled()
+        new_order.save()
+
+        product_obj.refresh_from_db()
+        self.assertEqual(product_obj.stock, 5)
+
+        new_order.refresh_from_db()
+        self.assertEqual(new_order.status, "cancelled")
+        self.assertEqual(new_order.cancelled_by, "admin")
+
+    def test_payment_verify_successfully(self):
+        new_order = order.objects.create(
+            total_price=20000,
+            user=self.user,
+            status="pending"
+    )
+
+        new_payment = payment.objects.create(
+            order=new_order,
+            amount=new_order.total_price,
+            status="pending",
+            authority="TEST-AUTHORITY"
+    )
+        with patch("store.views.requests.post") as mock_post:
+            mock_post.return_value.json.return_value = {
+                "data": {
+                    "code": 100,
+                    "ref_id":123456789
+                }
+            }
+
+            response = self.client.get(
+                reverse("payment_callback"),
+                {
+                    "Authority": new_payment.authority,
+                    "Status": "OK"
+                }
+            )
+        new_payment.refresh_from_db()
+
+        self.assertEqual(new_payment.status, "paid")
+        self.assertEqual(new_payment.ref_id, 123456789)
+
+        new_order.refresh_from_db()
+
+        self.assertEqual(new_order.status, "processing")
+
+        self.assertRedirects(
+            response,
+            reverse("order_details", kwargs={"order_id": new_order.id})
+        )
+
+    def test_payment_verify_failed(self):
+        new_order = order.objects.create(
+            total_price=20000,
+            user=self.user,
+            status="pending"
+        )
+
+
+        new_payment = payment.objects.create(
+            order=new_order,
+            amount=new_order.total_price,
+            status="pending",
+            authority="TEST-AUTHORITY"
+        )
+
+
+        with patch("store.views.requests.post") as mock_post:
+            mock_post.return_value.json.return_value = {
+                "data": {
+                    "code": 105,
+                    # "ref_id": 123456789
+                }
+            }
+
+            response = self.client.get(
+                reverse("payment_callback"),
+                {
+                    "Authority": new_payment.authority,
+                    "Status": "OK"
+                }
+            )
+        new_payment.refresh_from_db()
+
+        self.assertEqual(new_payment.status, "failed")
+
+        new_order.refresh_from_db()
+
+        self.assertEqual(new_order.status, "pending")
+
+        self.assertRedirects(
+            response,
+            "/myorders/")
+
+
+
+    def test_payment_callback_with_nok_status(self):
+        new_order = order.objects.create(
+            total_price=20000,
+            user=self.user,
+            status="pending"
+        )
+
+        new_payment = payment.objects.create(
+            order=new_order,
+            amount=new_order.total_price,
+            status="pending",
+            authority="TEST-AUTHORITY"
+        )
+
+        response = self.client.get(
+            reverse("payment_callback"),
+            {
+                "Authority": new_payment.authority,
+                "Status": "NOK"
+            }
+        )
+        new_payment.refresh_from_db()
+        self.assertEqual(new_payment.status, "failed")
+
+        self.assertTrue(payment.objects.filter(order=new_order,status="pending").exists())
+# برای اینکه مطمئن شویم رکورد پرداخت جدید ساخته شده است وما دو رکورد خواهیم داشت یکی با وضعیتfaile و یکی با وضعیت pending
+        self.assertEqual(
+            payment.objects.filter(order=new_order).count(),
+            2
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("my_orders")
+        )
+
+    def test_payment_verify_connection_error(self):
+        new_order = order.objects.create(
+            total_price=20000,
+            user=self.user,
+            status="pending"
+        )
+
+        new_payment = payment.objects.create(
+            order=new_order,
+            amount=new_order.total_price,
+            status="pending",
+            authority="TEST-AUTHORITY"
+        )
+# شبیه سازی قطع ارتباط زرین پال
+        with patch(
+                "store.views.requests.post",
+                side_effect=Timeout
+        ):
+            response = self.client.get(
+                reverse("payment_callback"),
+                {
+                    "Authority": new_payment.authority,
+                    "Status": "OK"
+                }
+            )
+        new_payment.refresh_from_db()
+        self.assertEqual(new_payment.status,"pending")
+
+        self.assertRedirects(
+            response,
+            reverse("start_payment", kwargs={"order_id": new_order.id}),
+            fetch_redirect_response=False
+        )
+
+
+    def test_start_payment_successfully(self):
+        new_order = order.objects.create(
+            total_price=20000,
+            user=self.user,
+            status="pending"
+        )
+
+        new_payment = payment.objects.create(
+            order=new_order,
+            amount=new_order.total_price,
+            status="pending",
+            authority=None
+        )
+
+        with patch("store.views.requests.post") as mock_post:
+            mock_post.return_value.json.return_value = {
+                "data": {
+                    "code": 100,
+                    "authority": "TEST-AUTHORITY-123"
+                }
+            }
+
+            response = self.client.post(
+                   reverse("start_payment",kwargs={"order_id":new_order.id}),
+                  )
+
+        new_payment.refresh_from_db()
+
+        self.assertEqual(
+            new_payment.authority,
+            "TEST-AUTHORITY-123"
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.assertEqual(
+            response["Location"],
+            f"{settings.ZARINPAL_STARTPAY_URL}TEST-AUTHORITY-123"
+        )
+
+
+
+    def test_start_payment_unsuccessfully(self):
+        new_order = order.objects.create(
+            total_price=20000,
+            user=self.user,
+            status="pending"
+        )
+
+        new_payment = payment.objects.create(
+            order=new_order,
+            amount=new_order.total_price,
+            status="pending",
+            authority=None
+        )
+
+        with patch("store.views.requests.post") as mock_post:
+            mock_post.return_value.json.return_value = {
+                "data": {
+                    "code": 103,
+                    # "authority": "TEST-AUTHORITY-123"
+                }
+            }
+
+            response = self.client.post(
+                   reverse("start_payment",kwargs={"order_id":new_order.id}),
+                  )
+# عدم ذخیره سازی authority
+#         new_payment.refresh_from_db()
+#         self.assertIsNone(new_payment.authority)
+
+        self.assertRedirects(
+            response,
+            reverse("start_payment", kwargs={"order_id": new_order.id}),
+            fetch_redirect_response=False
+        )
+
+    def test_start_payment_unsuccessfully_without_authority(self):
+        new_order = order.objects.create(
+            total_price=20000,
+            user=self.user,
+            status="pending"
+        )
+
+        new_payment = payment.objects.create(
+            order=new_order,
+            amount=new_order.total_price,
+            status="pending",
+            authority=None
+        )
+
+        with patch("store.views.requests.post") as mock_post:
+            mock_post.return_value.json.return_value = {
+                "data": {
+                    "code": 100,
+                }
+            }
+
+            response = self.client.post(
+                reverse("start_payment", kwargs={"order_id": new_order.id}),
+            )
+
+
+        self.assertRedirects(
+            response,
+            reverse("start_payment", kwargs={"order_id": new_order.id}),
+            fetch_redirect_response=False
+        )
+
+    def test_start_payment_with_inquiry_paid(self):
+        new_order = order.objects.create(
+            total_price=20000,
+            user=self.user,
+            status="pending"
+        )
+
+        new_payment = payment.objects.create(
+            order=new_order,
+            amount=new_order.total_price,
+            status="pending",
+            authority="test_authority_123"
+        )
+
+        with patch("store.views.requests.post") as mock_post:
+            mock_post.return_value.json.return_value = {
+                "data": {
+                    "code": 100,
+                    "status":"PAID"
+                }
+            }
+
+            response = self.client.post(
+                reverse("start_payment", kwargs={"order_id": new_order.id}),
+            )
+
+            new_payment.refresh_from_db()
+            self.assertEqual(new_payment.status,"paid")
+
+            new_order.refresh_from_db()
+            self.assertEqual(new_order.status,"processing")
+# چون payment_verify بعد از تایید موفق کاربر را به صفحه جزئیات سفارش می فرستد
+            self.assertRedirects(
+                response,
+                reverse("order_details", kwargs={"order_id": new_order.id})
+            )
+
+    def test_start_payment_with_inquiry_verified(self):
+        new_order = order.objects.create(
+            total_price=20000,
+            user=self.user,
+            status="pending"
+        )
+
+        new_payment = payment.objects.create(
+            order=new_order,
+            amount=new_order.total_price,
+            status="pending",
+            authority="test_authority_123"
+        )
+
+        with patch("store.views.requests.post") as mock_post:
+            mock_post.return_value.json.return_value = {
+                "data": {
+                    "code": 100,
+                    "status": "VERIFIED"
+                }
+            }
+            response = self.client.post(
+                reverse("start_payment", kwargs={"order_id": new_order.id}),
+            )
+
+        new_payment.refresh_from_db()
+        self.assertEqual(new_payment.status, "paid")
+
+        self.assertRedirects(
+            response,
+            reverse("my_orders")
+        )
+
 
 class register_login_user(TestCase):
     # تست ورود کاربر تعریف شده به سیستم
@@ -352,3 +814,48 @@ class register_login_user(TestCase):
             User.objects.filter(username="123").exists()
         )
         self.assertContains(response, "عدم تطابق رمز عبور")
+
+
+
+    def test_login_redirects_to_next_url(self):
+        user_data = {
+            "username": "123",
+            "password": "123",
+        }
+
+        User.objects.create_user(
+            username="123",
+            password="123"
+        )
+
+        response = self.client.post(
+            "/login/?next=/cart/",
+            data=user_data,
+        )
+
+        # self.assertEqual(response.status_code,302)
+        self.assertRedirects(
+            response,
+            "/cart/",
+        )
+
+        self.assertTrue(response.wsgi_request.user.is_authenticated)
+
+    def test_register_redirects_to_next_url(self):
+        response = self.client.post(
+            "/register/?next=/cart/",
+            data={
+                "username": "123",
+                "password": "123",
+                "email": "123@info.com",
+                "confirmpassword": "123",
+            }
+        )
+
+        self.assertRedirects(response, "/cart/")
+
+        self.assertTrue(response.wsgi_request.user.is_authenticated)
+
+        self.assertTrue(
+            User.objects.filter(username="123").exists()
+        )
