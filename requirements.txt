@@ -9,3 +9,4 @@ python-dotenv==1.2.4
 sqlparse==0.6.0
 tzdata==2026.3
 requests==2.34.2
+django-fsm-2==4.3.0
