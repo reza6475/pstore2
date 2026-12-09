@@ -1,3 +1,4 @@
+
 from django.shortcuts import render, get_object_or_404, redirect
 from .models import product, order, orderitem, payment
 from django.http import JsonResponse
@@ -293,11 +294,23 @@ def start_payment(request, order_id):
         user=request.user
     )
 
+
+    # بررسی اینکه اگر سفارش لغو شده باشد امکان ورود به پوسه پرداخت وجود نداشته باشد
+    if select_order.status != "pending":
+        messages.warning(
+            request,
+            "این سفارش قابل پرداخت نیست."
+        )
+        return redirect("my_orders")
+
+
     select_payment = get_object_or_404(
         payment,
         order=select_order,
         status="pending",
     )
+
+
     if select_payment.authority:
         inquiry_url = settings.ZARINPAL_REQUEST_URL.replace(
             "request.json",
@@ -313,6 +326,7 @@ def start_payment(request, order_id):
                 json=inquiry_data,
                 timeout=15,
             )
+            # وضعیت http پاسخ دریافتی از زرین پال را بررسی میکند اگر مثلا 200 باشد برنامه ادامه پیدا می کند و در غیر این صورت به قسمت استثنا میرود
             inquiry_response.raise_for_status()
             inquiry_result = inquiry_response.json()
 
@@ -349,6 +363,8 @@ def start_payment(request, order_id):
         elif inquiry_status == "VERIFIED":
             select_payment.status = "paid"
             select_payment.save(update_fields=["status"])
+            select_order.start_processing()
+            select_order.save(update_fields=["status"])
             messages.success(
                 request,
                 "پرداخت سفارش با موفقیت قبلا تأیید شده است."
@@ -372,7 +388,7 @@ def start_payment(request, order_id):
             return redirect("start_payment", order_id=select_order.id)
 
         elif inquiry_status == "REVERSED":
-            select_payment.status = "reversed"
+            select_payment.status = "failed"
             select_payment.save(update_fields=["status"])
 
             payment.objects.create(
