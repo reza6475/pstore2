@@ -45,14 +45,27 @@ Exact dependency versions are listed in `requirements.txt`.
 ```text
 pstore2/
 ├── config/
-│   └── settings.py
-├── store/
-│   ├── tests.py
+│   ├── settings.py
 │   └── ...
+├── store/
+│   ├── migrations/
+│   ├── static/
+│   │   └── store/
+│   ├── templates/
+│   │   └── store/
+│   ├── tests.py
+│   ├── views.py
+│   ├── models.py
+│   └── ...
+├── static/
+│   ├── css/
+│   ├── img/
+│   └── js/
+├── templates/
+│   ├── djang_fsm/
+│   └── base.html
 ├── media/
 │   └── products/
-├── static/
-├── templates/
 ├── .env.example
 ├── .gitignore
 ├── manage.py
