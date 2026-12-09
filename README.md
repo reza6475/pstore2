@@ -21,6 +21,30 @@ The project implements a complete shopping workflow, including product browsing,
 - **Database support:** Support SQLite as the default database and MySQL as an alternative.
 - **Static and media files:** Separate application static assets from uploaded product images.
 
+
+## Screenshots
+
+### Storefront
+
+![Home Page](docs/screenshots/home.PNG)
+
+![Product Details](docs/screenshots/product_detail.PNG)
+
+![Shopping Cart](docs/screenshots/cart.PNG)
+
+![My Orders](docs/screenshots/my-orders.PNG)
+
+![Order Details](docs/screenshots/order-detail.PNG)
+
+### Django Admin
+
+![Order Management](docs/screenshots/admin-orders.PNG)
+
+![Order Details in Admin](docs/screenshots/admin-orders-detail.PNG)
+
+
+
+
 ## Technology Stack
 
 - Python
