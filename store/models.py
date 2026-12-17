@@ -1,6 +1,7 @@
 from django.db import models
 from django.contrib.auth.models import User
 from django_fsm import FSMField, transition
+from django.utils import timezone
 
 
 
@@ -33,6 +34,7 @@ class order(models.Model):
     class CancellationActor(models.TextChoices):
         CUSTOMER = "customer", "لغو توسط مشتری"
         ADMIN = "admin", "لغو توسط مدیر"
+        SYSTEM ="system","لغو سیستمی"
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="زمان سفارش")
     total_price = models.PositiveIntegerField(verbose_name="جمع کل")
     user = models.ForeignKey(User, on_delete=models.CASCADE, null=True)
@@ -56,6 +58,8 @@ class order(models.Model):
         blank=True,
         verbose_name="لغو توسط "
     )
+
+    expire=models.DateTimeField(null=True,blank=True)
 
 
     def __str__(self):
@@ -133,6 +137,27 @@ class order(models.Model):
         for item in order_items:
             item.product.stock += item.quantity
             item.product.save(update_fields=["stock"])
+
+    @transition(
+        field=status,
+        source='pending',
+        target='cancelled',
+        custom={
+
+            "label": "لغو سیستمی"
+        },
+        conditions=[
+            lambda self: (
+                    self.expire <= timezone.now()
+                    and not self.payments.filter(status='paid').exists()
+            )
+        ]
+    )
+    def expire_order(self):
+        self.cancelled_by = 'system'
+        self.restore_stock()
+
+
 
 class orderitem(models.Model):
     order = models.ForeignKey(

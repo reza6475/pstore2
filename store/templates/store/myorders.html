@@ -20,6 +20,7 @@
         <th>وضعیت پرداخت سفارش</th>
         <th>وضعیت سفارش</th>
         <th>توضیحات</th>
+        <th style=" background-color:blue">-----------</th>
 
     </tr>
 
@@ -40,7 +41,7 @@
         </td>
 
         {% if order.payment_status == "پرداخت‌ نشده" or order.payment_status == "پرداخت ناموفق" %}
-        {% if order.cancelled_by != "customer" %}
+        {% if order.cancelled_by != "customer" and order.cancelled_by != "system" %}
         <!--        style="border:none;"-->
         <td><a href="{%url 'start_payment' order_id=order.id%}"> پرداخت</a></td>
         {% else %}

@@ -11,3 +11,7 @@ node_modules/
 .venv*/
 /staticfiles/
 /media/
+# Local data and runtime files
+data.json
+expire_log.txt
+celerybeat-schedule*

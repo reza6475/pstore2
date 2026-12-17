@@ -14,6 +14,11 @@ import requests
 from django.views.decorators.http import require_POST
 from django.db.models import Prefetch
 from django.utils.http import url_has_allowed_host_and_scheme
+from datetime import timedelta
+from django.utils import timezone
+from django.views.decorators.cache import cache_page
+from django.core.cache import cache
+
 
 # Create your views here.
 def home(request):
@@ -30,6 +35,11 @@ def productdetails(request, slug_field):
 
 
 def products_api(request):
+    data = cache.get('products_api_data')
+
+    if data is not None:
+        return JsonResponse(data, safe=False)
+
     products = product.objects.all()
 
     data = []
@@ -45,6 +55,9 @@ def products_api(request):
             'isnew': product_item.isnew,
             'isoffer': product_item.isoffer
         })
+
+    cache.set('products_api_data', data, 300)
+
     return JsonResponse(data, safe=False)
 
 
@@ -119,7 +132,7 @@ def cart_api(request):
                     "code": "AUTH_REQUIRED",
                     "message": "برای ادامه سفارش لطفاً وارد حساب کاربری خود شوید."
                 }, status=401)
-            new_order = order.objects.create(total_price=total_price, user=request.user)
+            new_order = order.objects.create(total_price=total_price, user=request.user,expire=timezone.now() + timedelta(minutes=2))
             new_payment = payment.objects.create(order=new_order, amount=new_order.total_price, status="pending")
             for item in data:
                 # product_obj = product.objects.get(id=item["product_id"])
